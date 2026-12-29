@@ -38,6 +38,7 @@ import androidx.lifecycle.compose.collectAsStateWithLifecycle
 import com.twentyminutes.supervisor.appGraph
 import com.twentyminutes.supervisor.R
 import com.twentyminutes.supervisor.monitoring.MonitorController
+import com.twentyminutes.supervisor.monitoring.MonitoringPermissions
 import kotlinx.coroutines.launch
 
 @Composable
@@ -45,6 +46,10 @@ fun OnboardingScreen(onFinished: () -> Unit) {
     val context = LocalContext.current
     val graph = context.appGraph
     val settings by graph.settings.collectAsStateWithLifecycle()
+    val batteryRequired = remember {
+        MonitoringPermissions.requiresBatteryExemption(context)
+    }
+    val exactAlarmRequired = batteryRequired && Build.VERSION.SDK_INT >= Build.VERSION_CODES.S
     val permissions = rememberPermissionUi()
     val scope = rememberCoroutineScope()
     var step by rememberSaveable { mutableIntStateOf(0) }
@@ -93,6 +98,8 @@ fun OnboardingScreen(onFinished: () -> Unit) {
                 0 -> WelcomeStep()
                 1 -> PermissionStep(
                     permissions = permissions,
+                    batteryRequired = batteryRequired,
+                    exactAlarmRequired = exactAlarmRequired,
                     onRequestNotification = {
                         if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.TIRAMISU) {
                             notificationPermission.launch(Manifest.permission.POST_NOTIFICATIONS)
@@ -140,10 +147,21 @@ fun OnboardingScreen(onFinished: () -> Unit) {
                 ) { Text("了解并继续") }
                 1 -> Button(
                     onClick = { step = 2 },
-                    enabled = permissions.status.canMonitor,
+                    enabled = permissions.status.canMonitor &&
+                        (!batteryRequired || permissions.status.batteryUnrestricted) &&
+                        (!exactAlarmRequired || permissions.status.exactAlarms),
                     modifier = Modifier.fillMaxWidth(),
                 ) {
-                    Text(if (permissions.status.canMonitor) "权限已就绪，继续" else "请先完成两项必需权限")
+                    Text(
+                        when {
+                            !permissions.status.canMonitor -> "请先完成两项必需权限"
+                            batteryRequired && !permissions.status.batteryUnrestricted ->
+                                "还需允许后台不受电池限制"
+                            exactAlarmRequired && !permissions.status.exactAlarms ->
+                                "还需允许闹钟和提醒"
+                            else -> "权限已就绪，继续"
+                        },
+                    )
                 }
                 2 -> Button(
                     onClick = { step = 3 },
@@ -192,6 +210,8 @@ private fun WelcomeStep() {
 @Composable
 private fun PermissionStep(
     permissions: PermissionUi,
+    batteryRequired: Boolean,
+    exactAlarmRequired: Boolean,
     onRequestNotification: () -> Unit,
 ) {
     val context = LocalContext.current
@@ -215,13 +235,31 @@ private fun PermissionStep(
             onAction = onRequestNotification,
         )
         PermissionCard(
-            title = "电池优化（建议）",
-            description = "部分厂商会在后台停止前台服务。允许不受限制后，提醒更准时；它不是开启监督的硬门槛。",
+            title = if (batteryRequired) "后台不受电池限制" else "电池优化（建议）",
+            description = if (batteryRequired) {
+                "你的手机系统会冻结或延迟普通前台服务。允许不受限制后，5 分钟等短阈值才能准时触发。"
+            } else {
+                "部分厂商会在后台停止前台服务。允许不受限制后，提醒更准时；当前设备通常可以跳过。"
+            },
             granted = permissions.status.batteryUnrestricted,
-            required = false,
+            required = batteryRequired,
             actionText = if (permissions.status.batteryUnrestricted) "已允许" else "打开系统设置",
             onAction = { requestUnrestrictedBattery(context) },
         )
+        if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.S) {
+            PermissionCard(
+                title = "闹钟和提醒",
+                description = if (exactAlarmRequired) {
+                    "Realme/OPPO 等系统可能冻结后台计时。允许后，到点由系统精确唤醒并触发提醒。"
+                } else {
+                    "建议允许，作为后台被系统延迟时的到点唤醒保险。"
+                },
+                granted = permissions.status.exactAlarms,
+                required = exactAlarmRequired,
+                actionText = if (permissions.status.exactAlarms) "已允许" else "允许闹钟和提醒",
+                onAction = { openExactAlarmSettings(context) },
+            )
+        }
         Text(
             "从系统设置返回时，本页会自动刷新授权状态。",
             style = MaterialTheme.typography.bodySmall,

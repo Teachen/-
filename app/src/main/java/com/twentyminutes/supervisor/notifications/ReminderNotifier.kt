@@ -7,9 +7,6 @@ import android.app.PendingIntent
 import android.content.Context
 import android.content.Intent
 import android.graphics.Color
-import android.media.AudioAttributes
-import android.os.Build
-import android.provider.Settings
 import androidx.core.app.NotificationCompat
 import com.twentyminutes.supervisor.MainActivity
 import com.twentyminutes.supervisor.R
@@ -23,6 +20,7 @@ import com.twentyminutes.supervisor.suggestions.SuggestionSource
 
 class ReminderNotifier(private val context: Context) {
     private val manager = context.getSystemService(Context.NOTIFICATION_SERVICE) as NotificationManager
+    private val alarmSoundPlayer = AlarmSoundPlayer(context)
 
     fun monitorNotification(
         activeLabel: String?,
@@ -66,6 +64,7 @@ class ReminderNotifier(private val context: Context) {
     }
 
     fun postReminder(notificationId: Int, label: String, activeMillis: Long, suggestion: SuggestionSet) {
+        alarmSoundPlayer.play()
         manager.notify(
             notificationId,
             reminderNotification(notificationId, label, activeMillis, suggestion, alert = true),
@@ -80,6 +79,7 @@ class ReminderNotifier(private val context: Context) {
     }
 
     fun cancelReminder(notificationId: Int) {
+        alarmSoundPlayer.stop()
         manager.cancel(notificationId)
     }
 
@@ -205,20 +205,19 @@ class ReminderNotifier(private val context: Context) {
             manager.createNotificationChannel(
                 NotificationChannel(
                     ReminderNotifierChannels.REMINDERS,
-                    "顶部时间安排提醒",
+                    "到点闹钟提醒",
                     NotificationManager.IMPORTANCE_HIGH,
                 ).apply {
-                    description = "到点后在屏幕上方响铃或振动，点开即可查看两个时间安排"
+                    description = "到点后播放系统闹钟音并显示顶部横幅，点开即可查看两个时间安排"
                     lockscreenVisibility = Notification.VISIBILITY_PUBLIC
                     enableVibration(true)
                     vibrationPattern = longArrayOf(0, 160, 90, 220)
-                    val audioAttributes = AudioAttributes.Builder()
-                        .setUsage(AudioAttributes.USAGE_NOTIFICATION_EVENT)
-                        .setContentType(AudioAttributes.CONTENT_TYPE_SONIFICATION)
-                        .build()
-                    setSound(Settings.System.DEFAULT_NOTIFICATION_URI, audioAttributes)
+                    // Sound is played explicitly by AlarmSoundPlayer on USAGE_ALARM.
+                    setSound(null, null)
                 },
             )
+            manager.deleteNotificationChannel("wellbeing_reminders_v3")
+            manager.deleteNotificationChannel("wellbeing_reminders_v2")
             manager.deleteNotificationChannel(LEGACY_REMINDERS_CHANNEL)
         }
 

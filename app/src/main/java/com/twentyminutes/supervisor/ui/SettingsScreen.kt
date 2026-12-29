@@ -90,7 +90,7 @@ fun SettingsScreen(
                 },
             )
             PermissionLine(
-                name = "电池不受限制",
+                name = "后台不受电池限制",
                 ready = permissions.status.batteryUnrestricted,
                 action = {
                     OutlinedButton(onClick = { requestUnrestrictedBattery(context) }) {
@@ -98,6 +98,17 @@ fun SettingsScreen(
                     }
                 },
             )
+            if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.S) {
+                PermissionLine(
+                    name = "闹钟和提醒",
+                    ready = permissions.status.exactAlarms,
+                    action = {
+                        OutlinedButton(onClick = { openExactAlarmSettings(context) }) {
+                            Text(if (permissions.status.exactAlarms) "已允许" else "去允许")
+                        }
+                    },
+                )
+            }
             Text(
                 when {
                     runtime.lastError != null -> "当前警告：${runtime.lastError}"
@@ -158,7 +169,7 @@ fun SettingsScreen(
                 modifier = Modifier.fillMaxWidth(),
             ) { Text("在屏幕顶部测试提醒") }
             Text(
-                "到点会以响铃或振动的顶部横幅出现，静音、勿扰和厂商“悬浮通知”设置仍由系统决定。点击横幅会直达两个时间安排。",
+                "到点会使用系统闹钟音量播放提示音并显示顶部横幅；静音通知不会压掉闹钟音，但勿扰、闹钟音量为 0 或厂商“悬浮通知”设置仍会影响提醒。点击横幅会直达两个时间安排。",
                 style = MaterialTheme.typography.bodySmall,
                 color = MaterialTheme.colorScheme.onSurfaceVariant,
             )

@@ -15,7 +15,6 @@ import com.twentyminutes.supervisor.core.EngineEffect
 import com.twentyminutes.supervisor.core.SessionEngine
 import com.twentyminutes.supervisor.notifications.ReminderCoordinator
 import com.twentyminutes.supervisor.notifications.ReminderNotifier
-import com.twentyminutes.supervisor.suggestions.SuggestionRequest
 import kotlinx.coroutines.CoroutineScope
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.Job
@@ -24,8 +23,6 @@ import kotlinx.coroutines.cancel
 import kotlinx.coroutines.delay
 import kotlinx.coroutines.isActive
 import kotlinx.coroutines.launch
-import java.text.DateFormat
-import java.util.Date
 
 class MonitorService : Service() {
     private val graph by lazy { appGraph }
@@ -34,6 +31,7 @@ class MonitorService : Service() {
     private lateinit var detector: ForegroundAppDetector
     private lateinit var notifier: ReminderNotifier
     private lateinit var coordinator: ReminderCoordinator
+    private lateinit var alarmScheduler: MonitorAlarmScheduler
     private var loopJob: Job? = null
     private var wasPaused = false
     private var lastDetectedPackage: String? = null
@@ -57,6 +55,7 @@ class MonitorService : Service() {
         detector = ForegroundAppDetector(this)
         notifier = ReminderNotifier(this)
         coordinator = ReminderCoordinator(this, graph, serviceScope, notifier)
+        alarmScheduler = MonitorAlarmScheduler(this)
         startAsForeground(notifier.monitorNotification(null, 0, paused = false, null))
         ContextCompat.registerReceiver(
             this,
@@ -77,6 +76,7 @@ class MonitorService : Service() {
             ACTION_PAUSE_30 -> serviceScope.launch {
                 graph.settingsRepository.pauseFor(30, System.currentTimeMillis())
             }
+            ACTION_ALARM_WAKE -> Unit
             ACTION_REFRESH_REMINDER -> {
                 val id = intent.getIntExtra(EXTRA_NOTIFICATION_ID, -1)
                 serviceScope.launch { coordinator.refresh(id) }
@@ -96,6 +96,7 @@ class MonitorService : Service() {
     override fun onDestroy() {
         runCatching { unregisterReceiver(screenReceiver) }
         coordinator.cancelAll()
+        alarmScheduler.cancel()
         serviceScope.cancel()
         MonitorRuntime.update { MonitorStatus() }
         super.onDestroy()
@@ -128,6 +129,7 @@ class MonitorService : Service() {
             }
 
             if (paused) {
+                alarmScheduler.cancel()
                 MonitorRuntime.update {
                     it.copy(
                         running = true,
@@ -170,6 +172,7 @@ class MonitorService : Service() {
             handleEffects(effects)
 
             val active = engine.activeSession()
+            scheduleWakeUp(active)
             val label = active?.let { graph.appIdentity(it.packageName).label }
             MonitorRuntime.update {
                 it.copy(
@@ -200,6 +203,15 @@ class MonitorService : Service() {
                 is EngineEffect.SessionEnded -> coordinator.endSession(effect.sessionId)
             }
         }
+    }
+
+    private fun scheduleWakeUp(active: com.twentyminutes.supervisor.core.ActiveSessionSnapshot?) {
+        if (active == null || active.muted) {
+            alarmScheduler.cancel()
+            return
+        }
+        val remainingMillis = (active.nextReminderAtMillis - active.activeMillis).coerceAtLeast(1_000L)
+        alarmScheduler.schedule(System.currentTimeMillis() + remainingMillis)
     }
 
     private fun runtimePermissionError(): String? = when {
@@ -251,6 +263,7 @@ class MonitorService : Service() {
     companion object {
         const val ACTION_STOP = "com.twentyminutes.supervisor.action.STOP"
         const val ACTION_PAUSE_30 = "com.twentyminutes.supervisor.action.PAUSE_30"
+        const val ACTION_ALARM_WAKE = "com.twentyminutes.supervisor.action.ALARM_WAKE"
         const val ACTION_REFRESH_REMINDER = "com.twentyminutes.supervisor.action.REFRESH"
         const val ACTION_MUTE_SESSION = "com.twentyminutes.supervisor.action.MUTE"
         const val EXTRA_NOTIFICATION_ID = "notification_id"

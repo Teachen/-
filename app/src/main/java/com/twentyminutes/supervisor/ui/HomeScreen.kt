@@ -30,8 +30,8 @@ import com.twentyminutes.supervisor.data.AppSettings
 import com.twentyminutes.supervisor.data.ReminderRecord
 import com.twentyminutes.supervisor.monitoring.MonitorController
 import com.twentyminutes.supervisor.monitoring.MonitorRuntime
+import com.twentyminutes.supervisor.monitoring.MonitoringPermissions
 import com.twentyminutes.supervisor.monitoring.ReminderCenter
-import com.twentyminutes.supervisor.suggestions.SuggestionSource
 import kotlinx.coroutines.launch
 import java.text.DateFormat
 import java.time.Instant
@@ -61,6 +61,13 @@ fun HomeScreen(
     val healthError = when {
         !permissions.status.usageAccess -> "缺少“使用情况访问”权限，监督不会可靠工作。"
         !permissions.status.notifications -> "缺少通知权限，到点建议无法显示。"
+        settings.monitoringEnabled && !paused && !permissions.status.batteryUnrestricted ->
+            "手机系统的省电策略可能冻结后台计时，导致提醒晚于设定时间。请在设置中允许明刻后台不受电池限制。"
+        settings.monitoringEnabled &&
+            !paused &&
+            MonitoringPermissions.requiresBatteryExemption(context) &&
+            !permissions.status.exactAlarms ->
+            "请允许“闹钟和提醒”，这样即使系统冻结后台，也能在阈值到达时由系统唤醒明刻。"
         runtime.lastError != null -> runtime.lastError
         settings.monitoringEnabled && !paused && !runtime.running -> "监督服务当前没有运行。"
         else -> null

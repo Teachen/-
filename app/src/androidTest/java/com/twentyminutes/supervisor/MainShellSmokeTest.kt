@@ -23,7 +23,6 @@ import com.twentyminutes.supervisor.suggestions.SuggestionSource
 import kotlinx.coroutines.flow.first
 import kotlinx.coroutines.runBlocking
 import org.junit.Assert.assertNull
-import org.junit.Assert.assertNotNull
 import org.junit.Assert.assertTrue
 import org.junit.Rule
 import org.junit.Test
@@ -164,7 +163,7 @@ class MainShellSmokeTest {
     }
 
     @Test
-    fun reminderChannelSupportsHeadsUpSoundAndVibration() {
+    fun reminderChannelSupportsHeadsUpVibrationWithManagedAlarmSound() {
         val context = InstrumentationRegistry.getInstrumentation().targetContext
         ReminderNotifier.createChannels(context)
         val manager = context.getSystemService(Context.NOTIFICATION_SERVICE) as NotificationManager
@@ -173,7 +172,7 @@ class MainShellSmokeTest {
         )
 
         assertTrue(channel.importance >= NotificationManager.IMPORTANCE_HIGH)
-        assertNotNull(channel.sound)
+        assertNull(channel.sound)
         assertTrue(channel.shouldVibrate())
     }
 
@@ -190,6 +189,8 @@ class MainShellSmokeTest {
         val manager = context.getSystemService(Context.NOTIFICATION_SERVICE) as NotificationManager
         val notifier = ReminderNotifier(context)
         ReminderNotifier.createChannels(context)
+        notifier.cancelReminder(ReminderNotifier.TEST_NOTIFICATION_ID)
+        Thread.sleep(300)
         notifier.postTestNotification()
 
         val deadline = SystemClock.elapsedRealtime() + 3_000
