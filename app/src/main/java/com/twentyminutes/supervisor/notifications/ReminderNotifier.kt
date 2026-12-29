@@ -1,0 +1,196 @@
+package com.twentyminutes.supervisor.notifications
+
+import android.app.Notification
+import android.app.NotificationChannel
+import android.app.NotificationManager
+import android.app.PendingIntent
+import android.content.Context
+import android.content.Intent
+import android.os.Build
+import androidx.core.app.NotificationCompat
+import com.twentyminutes.supervisor.MainActivity
+import com.twentyminutes.supervisor.R
+import com.twentyminutes.supervisor.monitoring.MonitorService
+import com.twentyminutes.supervisor.monitoring.ReminderNotifierChannels
+import com.twentyminutes.supervisor.suggestions.SuggestionSet
+
+class ReminderNotifier(private val context: Context) {
+    private val manager = context.getSystemService(Context.NOTIFICATION_SERVICE) as NotificationManager
+
+    fun monitorNotification(
+        activeLabel: String?,
+        activeMillis: Long,
+        paused: Boolean,
+        pausedUntilEpochMillis: Long?,
+    ): Notification {
+        val text = when {
+            paused && pausedUntilEpochMillis != null ->
+                "已暂停，将在 ${java.text.DateFormat.getTimeInstance(java.text.DateFormat.SHORT).format(pausedUntilEpochMillis)} 自动恢复"
+            paused -> "已暂停监督，会从恢复后的新会话重新计时"
+            activeLabel != null -> "$activeLabel 已连续使用 ${formatDuration(activeMillis)}"
+            else -> "正在等待受监督应用进入前台"
+        }
+        val openIntent = PendingIntent.getActivity(
+            context,
+            100,
+            Intent(context, MainActivity::class.java).addFlags(Intent.FLAG_ACTIVITY_SINGLE_TOP),
+            PendingIntent.FLAG_UPDATE_CURRENT or PendingIntent.FLAG_IMMUTABLE,
+        )
+        val pauseIntent = PendingIntent.getService(
+            context,
+            101,
+            Intent(context, MonitorService::class.java).setAction(MonitorService.ACTION_PAUSE_30),
+            PendingIntent.FLAG_UPDATE_CURRENT or PendingIntent.FLAG_IMMUTABLE,
+        )
+        return NotificationCompat.Builder(context, ReminderNotifierChannels.MONITOR)
+            .setSmallIcon(R.drawable.ic_notice)
+            .setContentTitle("明刻正在监督")
+            .setContentText(text)
+            .setContentIntent(openIntent)
+            .setCategory(NotificationCompat.CATEGORY_SERVICE)
+            .setOngoing(true)
+            .setOnlyAlertOnce(true)
+            .setPriority(NotificationCompat.PRIORITY_LOW)
+            .setForegroundServiceBehavior(NotificationCompat.FOREGROUND_SERVICE_IMMEDIATE)
+            .apply {
+                if (!paused) addAction(0, "暂停 30 分钟", pauseIntent)
+            }
+            .build()
+    }
+
+    fun postReminder(notificationId: Int, label: String, activeMillis: Long, suggestion: SuggestionSet) {
+        manager.notify(
+            notificationId,
+            reminderNotification(notificationId, label, activeMillis, suggestion, alert = true),
+        )
+    }
+
+    fun updateReminder(notificationId: Int, label: String, activeMillis: Long, suggestion: SuggestionSet) {
+        manager.notify(
+            notificationId,
+            reminderNotification(notificationId, label, activeMillis, suggestion, alert = false),
+        )
+    }
+
+    fun cancelReminder(notificationId: Int) {
+        manager.cancel(notificationId)
+    }
+
+    fun postTestNotification() {
+        val suggestion = SuggestionSet(
+            insight = "高手会先决定这一刻属于什么，再让手机配合。",
+            actions = listOf(
+                com.twentyminutes.supervisor.suggestions.ActionSuggestion(
+                    "离开屏幕一分钟",
+                    "站起来走动，确认你现在真正想推进的一件事。",
+                    1,
+                ),
+                com.twentyminutes.supervisor.suggestions.ActionSuggestion(
+                    "完成一个小步骤",
+                    "关掉这个提醒，用十分钟开始刚才写下的那件事。",
+                    10,
+                ),
+            ),
+            source = com.twentyminutes.supervisor.suggestions.SuggestionSource.LOCAL,
+        )
+        postReminder(TEST_NOTIFICATION_ID, "通知测试", 20 * 60_000L, suggestion)
+    }
+
+    private fun reminderNotification(
+        notificationId: Int,
+        label: String,
+        activeMillis: Long,
+        suggestion: SuggestionSet,
+        alert: Boolean,
+    ): Notification {
+        val first = suggestion.actions[0]
+        val second = suggestion.actions[1]
+        val body = buildString {
+            append(suggestion.insight)
+            append("\n\n")
+            append("① ${first.title}（${first.durationMinutes} 分钟）\n${first.detail}")
+            append("\n\n")
+            append("② ${second.title}（${second.durationMinutes} 分钟）\n${second.detail}")
+        }
+        val openIntent = PendingIntent.getActivity(
+            context,
+            notificationId,
+            Intent(context, MainActivity::class.java)
+                .putExtra(MainActivity.EXTRA_OPEN_LATEST_REMINDER, true)
+                .addFlags(Intent.FLAG_ACTIVITY_SINGLE_TOP or Intent.FLAG_ACTIVITY_CLEAR_TOP),
+            PendingIntent.FLAG_UPDATE_CURRENT or PendingIntent.FLAG_IMMUTABLE,
+        )
+        val refreshIntent = serviceAction(
+            MonitorService.ACTION_REFRESH_REMINDER,
+            notificationId,
+            notificationId * 10 + 1,
+        )
+        val muteIntent = serviceAction(
+            MonitorService.ACTION_MUTE_SESSION,
+            notificationId,
+            notificationId * 10 + 2,
+        )
+        return NotificationCompat.Builder(context, ReminderNotifierChannels.REMINDERS)
+            .setSmallIcon(R.drawable.ic_notice)
+            .setContentTitle("已经连续使用 $label ${formatDuration(activeMillis)}")
+            .setContentText(suggestion.insight)
+            .setStyle(NotificationCompat.BigTextStyle().bigText(body))
+            .setContentIntent(openIntent)
+            .setAutoCancel(true)
+            .setOnlyAlertOnce(!alert)
+            .setCategory(NotificationCompat.CATEGORY_REMINDER)
+            .setPriority(NotificationCompat.PRIORITY_HIGH)
+            .setVisibility(NotificationCompat.VISIBILITY_PUBLIC)
+            .addAction(0, "换一组", refreshIntent)
+            .addAction(0, "本次先不再提醒", muteIntent)
+            .build()
+    }
+
+    private fun serviceAction(action: String, notificationId: Int, requestCode: Int): PendingIntent =
+        PendingIntent.getService(
+            context,
+            requestCode,
+            Intent(context, MonitorService::class.java)
+                .setAction(action)
+                .putExtra(MonitorService.EXTRA_NOTIFICATION_ID, notificationId),
+            PendingIntent.FLAG_UPDATE_CURRENT or PendingIntent.FLAG_IMMUTABLE,
+        )
+
+    companion object {
+        const val MONITOR_NOTIFICATION_ID = 1001
+        const val TEST_NOTIFICATION_ID = 1099
+
+        fun reminderIdFor(sessionId: Long): Int =
+            3000 + Math.floorMod(sessionId, 50_000L).toInt()
+
+        fun createChannels(context: Context) {
+            val manager = context.getSystemService(Context.NOTIFICATION_SERVICE) as NotificationManager
+            manager.createNotificationChannel(
+                NotificationChannel(
+                    ReminderNotifierChannels.MONITOR,
+                    "监督状态",
+                    NotificationManager.IMPORTANCE_LOW,
+                ).apply {
+                    description = "显示明刻正在运行及当前连续使用时间"
+                    lockscreenVisibility = Notification.VISIBILITY_PUBLIC
+                },
+            )
+            manager.createNotificationChannel(
+                NotificationChannel(
+                    ReminderNotifierChannels.REMINDERS,
+                    "时间安排提醒",
+                    NotificationManager.IMPORTANCE_HIGH,
+                ).apply {
+                    description = "连续使用达到阈值时给出时间安排"
+                    lockscreenVisibility = Notification.VISIBILITY_PUBLIC
+                },
+            )
+        }
+
+        private fun formatDuration(millis: Long): String {
+            val totalSeconds = (millis / 1000).coerceAtLeast(0)
+            val minutes = totalSeconds / 60
+            return if (minutes < 1) "${totalSeconds} 秒" else "$minutes 分钟"
+        }
+    }
+}
