@@ -197,6 +197,7 @@ class ReminderCoordinator(
                 sessionId = state.sessionId,
                 packageName = state.packageName,
                 appLabel = state.appLabel,
+                activeMinutes = state.baseRequest.activeMinutes,
                 shownAtEpochMillis = state.shownAtEpochMillis,
                 insight = state.suggestion.insight,
                 actions = state.suggestion.actions,

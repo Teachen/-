@@ -63,5 +63,5 @@ object MonitoringPermissions {
 
 object ReminderNotifierChannels {
     const val MONITOR = "monitor_status"
-    const val REMINDERS = "wellbeing_reminders"
+    const val REMINDERS = "wellbeing_reminders_v2"
 }

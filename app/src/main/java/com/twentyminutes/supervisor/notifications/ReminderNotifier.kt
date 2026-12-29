@@ -6,13 +6,20 @@ import android.app.NotificationManager
 import android.app.PendingIntent
 import android.content.Context
 import android.content.Intent
+import android.graphics.Color
+import android.media.AudioAttributes
 import android.os.Build
+import android.provider.Settings
 import androidx.core.app.NotificationCompat
 import com.twentyminutes.supervisor.MainActivity
 import com.twentyminutes.supervisor.R
 import com.twentyminutes.supervisor.monitoring.MonitorService
+import com.twentyminutes.supervisor.monitoring.PresentedReminder
+import com.twentyminutes.supervisor.monitoring.ReminderCenter
 import com.twentyminutes.supervisor.monitoring.ReminderNotifierChannels
+import com.twentyminutes.supervisor.suggestions.ActionSuggestion
 import com.twentyminutes.supervisor.suggestions.SuggestionSet
+import com.twentyminutes.supervisor.suggestions.SuggestionSource
 
 class ReminderNotifier(private val context: Context) {
     private val manager = context.getSystemService(Context.NOTIFICATION_SERVICE) as NotificationManager
@@ -80,18 +87,32 @@ class ReminderNotifier(private val context: Context) {
         val suggestion = SuggestionSet(
             insight = "高手会先决定这一刻属于什么，再让手机配合。",
             actions = listOf(
-                com.twentyminutes.supervisor.suggestions.ActionSuggestion(
+                ActionSuggestion(
                     "离开屏幕一分钟",
                     "站起来走动，确认你现在真正想推进的一件事。",
                     1,
                 ),
-                com.twentyminutes.supervisor.suggestions.ActionSuggestion(
+                ActionSuggestion(
                     "完成一个小步骤",
                     "关掉这个提醒，用十分钟开始刚才写下的那件事。",
                     10,
                 ),
             ),
-            source = com.twentyminutes.supervisor.suggestions.SuggestionSource.LOCAL,
+            source = SuggestionSource.LOCAL,
+        )
+        ReminderCenter.set(
+            PresentedReminder(
+                notificationId = TEST_NOTIFICATION_ID,
+                sessionId = 0,
+                packageName = "notification.test",
+                appLabel = "通知测试",
+                activeMinutes = 20,
+                shownAtEpochMillis = System.currentTimeMillis(),
+                insight = suggestion.insight,
+                actions = suggestion.actions,
+                source = suggestion.source,
+                refreshCount = 0,
+            ),
         )
         postReminder(TEST_NOTIFICATION_ID, "通知测试", 20 * 60_000L, suggestion)
     }
@@ -120,29 +141,35 @@ class ReminderNotifier(private val context: Context) {
                 .addFlags(Intent.FLAG_ACTIVITY_SINGLE_TOP or Intent.FLAG_ACTIVITY_CLEAR_TOP),
             PendingIntent.FLAG_UPDATE_CURRENT or PendingIntent.FLAG_IMMUTABLE,
         )
+        val openAction = PendingIntent.getActivity(
+            context,
+            notificationId * 10,
+            Intent(context, MainActivity::class.java)
+                .putExtra(MainActivity.EXTRA_OPEN_LATEST_REMINDER, true)
+                .addFlags(Intent.FLAG_ACTIVITY_SINGLE_TOP or Intent.FLAG_ACTIVITY_CLEAR_TOP),
+            PendingIntent.FLAG_UPDATE_CURRENT or PendingIntent.FLAG_IMMUTABLE,
+        )
         val refreshIntent = serviceAction(
             MonitorService.ACTION_REFRESH_REMINDER,
             notificationId,
             notificationId * 10 + 1,
         )
-        val muteIntent = serviceAction(
-            MonitorService.ACTION_MUTE_SESSION,
-            notificationId,
-            notificationId * 10 + 2,
-        )
         return NotificationCompat.Builder(context, ReminderNotifierChannels.REMINDERS)
             .setSmallIcon(R.drawable.ic_notice)
-            .setContentTitle("已经连续使用 $label ${formatDuration(activeMillis)}")
-            .setContentText(suggestion.insight)
+            .setColor(Color.rgb(29, 92, 74))
+            .setContentTitle("$label 已连续 ${formatDuration(activeMillis)}")
+            .setContentText("先抬头一下，明刻给你留了两个安排")
+            .setTicker("到时间了，点开看看接下来做什么")
             .setStyle(NotificationCompat.BigTextStyle().bigText(body))
             .setContentIntent(openIntent)
             .setAutoCancel(true)
             .setOnlyAlertOnce(!alert)
+            .setShowWhen(true)
             .setCategory(NotificationCompat.CATEGORY_REMINDER)
             .setPriority(NotificationCompat.PRIORITY_HIGH)
             .setVisibility(NotificationCompat.VISIBILITY_PUBLIC)
+            .addAction(0, "查看安排", openAction)
             .addAction(0, "换一组", refreshIntent)
-            .addAction(0, "本次先不再提醒", muteIntent)
             .build()
     }
 
@@ -178,13 +205,21 @@ class ReminderNotifier(private val context: Context) {
             manager.createNotificationChannel(
                 NotificationChannel(
                     ReminderNotifierChannels.REMINDERS,
-                    "时间安排提醒",
+                    "顶部时间安排提醒",
                     NotificationManager.IMPORTANCE_HIGH,
                 ).apply {
-                    description = "连续使用达到阈值时给出时间安排"
+                    description = "到点后在屏幕上方响铃或振动，点开即可查看两个时间安排"
                     lockscreenVisibility = Notification.VISIBILITY_PUBLIC
+                    enableVibration(true)
+                    vibrationPattern = longArrayOf(0, 160, 90, 220)
+                    val audioAttributes = AudioAttributes.Builder()
+                        .setUsage(AudioAttributes.USAGE_NOTIFICATION_EVENT)
+                        .setContentType(AudioAttributes.CONTENT_TYPE_SONIFICATION)
+                        .build()
+                    setSound(Settings.System.DEFAULT_NOTIFICATION_URI, audioAttributes)
                 },
             )
+            manager.deleteNotificationChannel(LEGACY_REMINDERS_CHANNEL)
         }
 
         private fun formatDuration(millis: Long): String {
@@ -192,5 +227,7 @@ class ReminderNotifier(private val context: Context) {
             val minutes = totalSeconds / 60
             return if (minutes < 1) "${totalSeconds} 秒" else "$minutes 分钟"
         }
+
+        private const val LEGACY_REMINDERS_CHANNEL = "wellbeing_reminders"
     }
 }

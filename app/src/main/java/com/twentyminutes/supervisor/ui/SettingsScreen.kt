@@ -156,9 +156,9 @@ fun SettingsScreen(
                 },
                 enabled = permissions.status.notifications,
                 modifier = Modifier.fillMaxWidth(),
-            ) { Text("发送一条测试提醒") }
+            ) { Text("在屏幕顶部测试提醒") }
             Text(
-                "提醒正文按你的选择直接显示在锁屏。历史记录只含应用、时间、建议来源和操作计数，30 天后自动删除。",
+                "到点会以响铃或振动的顶部横幅出现，静音、勿扰和厂商“悬浮通知”设置仍由系统决定。点击横幅会直达两个时间安排。",
                 style = MaterialTheme.typography.bodySmall,
                 color = MaterialTheme.colorScheme.onSurfaceVariant,
             )

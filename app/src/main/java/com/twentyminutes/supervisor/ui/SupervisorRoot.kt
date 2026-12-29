@@ -25,6 +25,7 @@ import androidx.lifecycle.compose.collectAsStateWithLifecycle
 import com.twentyminutes.supervisor.appGraph
 import com.twentyminutes.supervisor.monitoring.MonitorController
 import com.twentyminutes.supervisor.monitoring.MonitoringPermissions
+import com.twentyminutes.supervisor.monitoring.ReminderCenter
 
 private enum class AppTab(val title: String, val shortLabel: String) {
     HOME("今天", "今天"),
@@ -35,7 +36,10 @@ private enum class AppTab(val title: String, val shortLabel: String) {
 
 @OptIn(ExperimentalMaterial3Api::class)
 @Composable
-fun SupervisorRoot() {
+fun SupervisorRoot(
+    openLatestReminder: Boolean = false,
+    onReminderOpenHandled: () -> Unit = {},
+) {
     val context = LocalContext.current
     val graph = context.appGraph
     val loaded by graph.settingsLoaded.collectAsStateWithLifecycle()
@@ -50,6 +54,15 @@ fun SupervisorRoot() {
     val settings by graph.settings.collectAsStateWithLifecycle()
     if (!settings.onboardingComplete) {
         OnboardingScreen(onFinished = {})
+        return
+    }
+
+    val latestReminder by ReminderCenter.latest.collectAsStateWithLifecycle()
+    if (openLatestReminder) {
+        ReminderDetailScreen(
+            reminder = latestReminder,
+            onClose = onReminderOpenHandled,
+        )
         return
     }
 

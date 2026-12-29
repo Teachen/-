@@ -30,4 +30,26 @@ object MonitorController {
             Intent(context, MonitorService::class.java).setAction(MonitorService.ACTION_PAUSE_30),
         )
     }
+
+    fun refreshReminder(context: Context, notificationId: Int) {
+        runCatching {
+            ContextCompat.startForegroundService(
+                context,
+                Intent(context, MonitorService::class.java)
+                    .setAction(MonitorService.ACTION_REFRESH_REMINDER)
+                    .putExtra(MonitorService.EXTRA_NOTIFICATION_ID, notificationId),
+            )
+        }
+    }
+
+    fun muteCurrentSession(context: Context, notificationId: Int) {
+        runCatching {
+            ContextCompat.startForegroundService(
+                context,
+                Intent(context, MonitorService::class.java)
+                    .setAction(MonitorService.ACTION_MUTE_SESSION)
+                    .putExtra(MonitorService.EXTRA_NOTIFICATION_ID, notificationId),
+            )
+        }
+    }
 }
