@@ -133,4 +133,28 @@ class SessionEngineTest {
         assertEquals(1, effects.filterIsInstance<EngineEffect.SessionEnded>().size)
         assertTrue(engine.activeSession() == null)
     }
+
+    @Test
+    fun `restores a durable foreground snapshot across process restart`() {
+        val engine = SessionEngine()
+        engine.restore(
+            ActiveSessionSnapshot(
+                sessionId = 42,
+                packageName = "app.a",
+                activeMillis = threshold - 1_000L,
+                nextReminderAtMillis = threshold,
+                triggerNumber = 0,
+                muted = false,
+            ),
+        )
+        engine.updateRules(100_000L, threshold) { it == "app.a" }
+
+        val reminder = engine.tick(101_000L)
+            .filterIsInstance<EngineEffect.Reminder>()
+            .single()
+            .reminder
+
+        assertEquals(42L, reminder.sessionId)
+        assertEquals(threshold, reminder.activeMillis)
+    }
 }

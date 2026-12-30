@@ -18,6 +18,7 @@ data class ActiveSessionSnapshot(
     val packageName: String,
     val activeMillis: Long,
     val nextReminderAtMillis: Long,
+    val triggerNumber: Int,
     val muted: Boolean,
 )
 
@@ -154,8 +155,25 @@ class SessionEngine(
             packageName = session.packageName,
             activeMillis = session.activeMillis,
             nextReminderAtMillis = session.nextReminderAtMillis,
+            triggerNumber = session.triggerNumber,
             muted = session.muted,
         )
+    }
+
+    /** Restores only the currently foreground session saved at a durable checkpoint. */
+    fun restore(snapshot: ActiveSessionSnapshot) {
+        sessions.clear()
+        foregroundPackage = snapshot.packageName
+        sessions[snapshot.packageName] = Session(
+            id = snapshot.sessionId,
+            packageName = snapshot.packageName,
+            activeMillis = snapshot.activeMillis,
+            nextReminderAtMillis = snapshot.nextReminderAtMillis,
+            triggerNumber = snapshot.triggerNumber,
+            muted = snapshot.muted,
+        )
+        nextSessionId = snapshot.sessionId + 1
+        lastObservedAtMillis = null
     }
 
     private fun advanceTo(nowMillis: Long) {

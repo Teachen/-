@@ -32,6 +32,7 @@ import com.twentyminutes.supervisor.monitoring.ReminderCenter
 
 private enum class AppTab(val title: String, val shortLabel: String) {
     HOME("今天", "今天"),
+    USAGE("应用使用时长", "时长"),
     APPS("受监督应用", "应用"),
     HISTORY("提醒记录", "历史"),
     SETTINGS("设置", "设置"),
@@ -148,6 +149,10 @@ fun SupervisorRoot(
                 settings = settings,
                 history = history,
                 onNavigateToSettings = { selectedTab = AppTab.SETTINGS },
+            )
+            AppTab.USAGE -> UsageStatsScreen(
+                contentPadding = padding,
+                onOpenPermissions = { selectedTab = AppTab.SETTINGS },
             )
             AppTab.APPS -> AppsScreen(contentPadding = padding, settings = settings)
             AppTab.HISTORY -> HistoryScreen(contentPadding = padding, history = history)

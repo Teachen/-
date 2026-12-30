@@ -20,6 +20,7 @@ object MonitorController {
     }
 
     fun stop(context: Context) {
+        UsageEventReconciler(context).reset(System.currentTimeMillis())
         runCatching { context.stopService(Intent(context, MonitorService::class.java)) }
         MonitorRuntime.update { MonitorStatus() }
     }

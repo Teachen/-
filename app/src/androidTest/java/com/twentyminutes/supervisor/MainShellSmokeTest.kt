@@ -55,6 +55,10 @@ class MainShellSmokeTest {
             compose.waitForIdle()
             compose.onNodeWithText("监督已关闭").assertIsDisplayed()
 
+            compose.onNodeWithText("时长").performClick()
+            compose.waitForIdle()
+            compose.onNodeWithText("今日应用使用时长").assertIsDisplayed()
+
             compose.onNodeWithText("设置").performClick()
             compose.waitForIdle()
             compose.onNodeWithText("提醒阈值").assertIsDisplayed()

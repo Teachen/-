@@ -1,15 +1,11 @@
 package com.twentyminutes.supervisor.monitoring
 
 import android.app.Service
-import android.content.BroadcastReceiver
-import android.content.Context
 import android.content.Intent
-import android.content.IntentFilter
 import android.content.pm.ServiceInfo
 import android.os.Build
 import android.os.IBinder
 import android.os.SystemClock
-import androidx.core.content.ContextCompat
 import com.twentyminutes.supervisor.appGraph
 import com.twentyminutes.supervisor.core.EngineEffect
 import com.twentyminutes.supervisor.core.SessionEngine
@@ -28,41 +24,21 @@ class MonitorService : Service() {
     private val graph by lazy { appGraph }
     private val serviceScope = CoroutineScope(SupervisorJob() + Dispatchers.Main.immediate)
     private val engine = SessionEngine()
-    private lateinit var detector: ForegroundAppDetector
+    private lateinit var reconciler: UsageEventReconciler
     private lateinit var notifier: ReminderNotifier
     private lateinit var coordinator: ReminderCoordinator
     private lateinit var alarmScheduler: MonitorAlarmScheduler
     private var loopJob: Job? = null
     private var wasPaused = false
-    private var lastDetectedPackage: String? = null
     private var lastMonitorNotificationKey: String? = null
-    private val screenReceiver = object : BroadcastReceiver() {
-        override fun onReceive(context: Context?, intent: Intent?) {
-            if (intent?.action != Intent.ACTION_SCREEN_OFF) return
-            serviceScope.launch {
-                handleEffects(engine.onScreenOff(SystemClock.elapsedRealtime()))
-                detector.reset()
-                lastDetectedPackage = null
-                MonitorRuntime.update {
-                    it.copy(foregroundPackage = null, foregroundLabel = null, activeMillis = 0)
-                }
-            }
-        }
-    }
 
     override fun onCreate() {
         super.onCreate()
-        detector = ForegroundAppDetector(this)
+        reconciler = UsageEventReconciler(this)
         notifier = ReminderNotifier(this)
         coordinator = ReminderCoordinator(this, graph, serviceScope, notifier)
         alarmScheduler = MonitorAlarmScheduler(this)
         startAsForeground(notifier.monitorNotification(null, 0, paused = false, null))
-        ContextCompat.registerReceiver(
-            this,
-            screenReceiver,
-            IntentFilter(Intent.ACTION_SCREEN_OFF),
-            ContextCompat.RECEIVER_NOT_EXPORTED,
-        )
         MonitorRuntime.update { it.copy(running = true, lastError = null) }
         loopJob = serviceScope.launch { monitoringLoop() }
     }
@@ -94,7 +70,6 @@ class MonitorService : Service() {
     override fun onBind(intent: Intent?): IBinder? = null
 
     override fun onDestroy() {
-        runCatching { unregisterReceiver(screenReceiver) }
         coordinator.cancelAll()
         alarmScheduler.cancel()
         serviceScope.cancel()
@@ -111,6 +86,7 @@ class MonitorService : Service() {
             val nowEpoch = System.currentTimeMillis()
             var settings = graph.settings.value
             if (!settings.onboardingComplete || !settings.monitoringEnabled) {
+                reconciler.reset(nowEpoch)
                 stopSelf()
                 return
             }
@@ -123,8 +99,7 @@ class MonitorService : Service() {
             if (paused != wasPaused) {
                 handleEffects(engine.reset())
                 coordinator.cancelAll()
-                detector.reset()
-                lastDetectedPackage = null
+                reconciler.reset(nowEpoch)
                 wasPaused = paused
             }
 
@@ -156,23 +131,17 @@ class MonitorService : Service() {
             val monitored: (String) -> Boolean = { pkg ->
                 graph.isEligibleForMonitoring(pkg, settings)
             }
-            val effects = mutableListOf<EngineEffect>()
-            effects += engine.updateRules(
-                nowMillis = nowMonotonic,
-                newThresholdMillis = settings.thresholdMinutes * 60_000L,
+            val effects = reconciler.process(
+                engine = engine,
+                nowWallMillis = nowEpoch,
+                nowElapsedMillis = nowMonotonic,
+                thresholdMillis = settings.thresholdMinutes * 60_000L,
                 monitored = monitored,
             )
-            val detected = detector.detect(nowEpoch)
-            if (detected != lastDetectedPackage) {
-                lastDetectedPackage = detected
-                effects += engine.observeForeground(nowMonotonic, detected)
-            } else {
-                effects += engine.tick(nowMonotonic)
-            }
             handleEffects(effects)
 
             val active = engine.activeSession()
-            scheduleWakeUp(active)
+            scheduleWakeUp(active, nowEpoch)
             val label = active?.let { graph.appIdentity(it.packageName).label }
             MonitorRuntime.update {
                 it.copy(
@@ -205,13 +174,18 @@ class MonitorService : Service() {
         }
     }
 
-    private fun scheduleWakeUp(active: com.twentyminutes.supervisor.core.ActiveSessionSnapshot?) {
-        if (active == null || active.muted) {
-            alarmScheduler.cancel()
-            return
+    private fun scheduleWakeUp(
+        active: com.twentyminutes.supervisor.core.ActiveSessionSnapshot?,
+        nowEpochMillis: Long,
+    ) {
+        val watchdogAt = nowEpochMillis + WATCHDOG_INTERVAL_MILLIS
+        val reminderAt = if (active == null || active.muted) {
+            Long.MAX_VALUE
+        } else {
+            nowEpochMillis +
+                (active.nextReminderAtMillis - active.activeMillis).coerceAtLeast(1_000L)
         }
-        val remainingMillis = (active.nextReminderAtMillis - active.activeMillis).coerceAtLeast(1_000L)
-        alarmScheduler.schedule(System.currentTimeMillis() + remainingMillis)
+        alarmScheduler.schedule(minOf(watchdogAt, reminderAt))
     }
 
     private fun runtimePermissionError(): String? = when {
@@ -267,5 +241,6 @@ class MonitorService : Service() {
         const val ACTION_REFRESH_REMINDER = "com.twentyminutes.supervisor.action.REFRESH"
         const val ACTION_MUTE_SESSION = "com.twentyminutes.supervisor.action.MUTE"
         const val EXTRA_NOTIFICATION_ID = "notification_id"
+        private const val WATCHDOG_INTERVAL_MILLIS = 60_000L
     }
 }

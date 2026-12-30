@@ -6,6 +6,7 @@
             android:exported="true">
             <intent-filter>
                 <action android:name="com.twentyminutes.supervisor.DEBUG_TEST_ALARM" />
+                <action android:name="com.twentyminutes.supervisor.DEBUG_USAGE_REPORT" />
             </intent-filter>
         </receiver>
     </application>
