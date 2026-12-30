@@ -18,6 +18,7 @@ data class AppSettings(
     val onboardingComplete: Boolean = false,
     val pauseUntilEpochMillis: Long? = null,
     val pauseIndefinitely: Boolean = false,
+    val oemBackgroundConfirmed: Boolean = false,
     val excludedPackages: Set<String> = emptySet(),
     val goals: List<String> = emptyList(),
     val providerBaseUrl: String = "",
@@ -40,6 +41,7 @@ class SettingsRepository(private val context: Context) {
         val onboardingComplete = booleanPreferencesKey("onboarding_complete")
         val pauseUntil = longPreferencesKey("pause_until")
         val pauseIndefinitely = booleanPreferencesKey("pause_indefinitely")
+        val oemBackgroundConfirmed = booleanPreferencesKey("oem_background_reliability_ack_v2")
         val excludedPackages = stringSetPreferencesKey("excluded_packages")
         val goals = stringPreferencesKey("goals")
         val providerBaseUrl = stringPreferencesKey("provider_base_url")
@@ -54,6 +56,7 @@ class SettingsRepository(private val context: Context) {
             onboardingComplete = prefs[Keys.onboardingComplete] ?: false,
             pauseUntilEpochMillis = prefs[Keys.pauseUntil],
             pauseIndefinitely = prefs[Keys.pauseIndefinitely] ?: false,
+            oemBackgroundConfirmed = prefs[Keys.oemBackgroundConfirmed] ?: false,
             excludedPackages = prefs[Keys.excludedPackages] ?: emptySet(),
             goals = decodeGoals(prefs[Keys.goals]),
             providerBaseUrl = prefs[Keys.providerBaseUrl].orEmpty(),
@@ -102,6 +105,10 @@ class SettingsRepository(private val context: Context) {
             it[Keys.pauseIndefinitely] = false
             it.remove(Keys.pauseUntil)
         }
+    }
+
+    suspend fun setOemBackgroundConfirmed(confirmed: Boolean) {
+        context.dataStore.edit { it[Keys.oemBackgroundConfirmed] = confirmed }
     }
 
     suspend fun setAppExcluded(packageName: String, excluded: Boolean) {

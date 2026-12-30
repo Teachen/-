@@ -118,6 +118,12 @@ fun ReminderDetailScreen(
                         style = MaterialTheme.typography.bodyLarge,
                         color = MaterialTheme.colorScheme.onPrimaryContainer,
                     )
+                    Text(
+                        "提醒后倒计时已重新开始：继续停留满 ${reminder.intervalMinutes} 分钟会再次提醒，离开应用则本轮结束。",
+                        style = MaterialTheme.typography.bodyMedium,
+                        fontWeight = FontWeight.SemiBold,
+                        color = MaterialTheme.colorScheme.onPrimaryContainer,
+                    )
                 }
             }
 

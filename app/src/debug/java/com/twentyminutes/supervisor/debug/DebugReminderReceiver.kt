@@ -7,6 +7,7 @@ import android.os.Handler
 import android.os.Looper
 import android.util.Log
 import com.twentyminutes.supervisor.data.loadTodayAppUsage
+import com.twentyminutes.supervisor.monitoring.MonitoringPermissions
 import com.twentyminutes.supervisor.notifications.ReminderNotifier
 
 /** Debug-build-only hook used to verify the real device heads-up and alarm sound. */
@@ -16,6 +17,12 @@ class DebugReminderReceiver : BroadcastReceiver() {
             val report = loadTodayAppUsage(context)
                 .take(20)
                 .joinToString("; ") { "${it.label}=${it.foregroundMillis / 60_000L}m" }
+            Log.i(
+                "ClearMomentDebug",
+                "PERMISSIONS exact=${MonitoringPermissions.canScheduleExactAlarms(context)} " +
+                    "batteryUnrestricted=${MonitoringPermissions.isIgnoringBatteryOptimizations(context)} " +
+                    "requiresExemption=${MonitoringPermissions.requiresBatteryExemption(context)}",
+            )
             Log.i("ClearMomentDebug", "TODAY_USAGE $report")
             return
         }

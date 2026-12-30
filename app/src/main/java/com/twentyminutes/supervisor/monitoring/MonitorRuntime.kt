@@ -30,6 +30,7 @@ data class PresentedReminder(
     val packageName: String,
     val appLabel: String,
     val activeMinutes: Int,
+    val intervalMinutes: Int,
     val shownAtEpochMillis: Long,
     val insight: String,
     val actions: List<com.twentyminutes.supervisor.suggestions.ActionSuggestion>,

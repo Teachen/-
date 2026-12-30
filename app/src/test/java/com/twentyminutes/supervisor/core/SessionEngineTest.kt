@@ -31,7 +31,12 @@ class SessionEngineTest {
 
         assertEquals(1, engine.tick(threshold).filterIsInstance<EngineEffect.Reminder>().size)
         assertTrue(engine.tick(threshold * 2 - 1).isEmpty())
-        assertEquals(1, engine.tick(threshold * 2).filterIsInstance<EngineEffect.Reminder>().size)
+        val second = engine.tick(threshold * 2)
+            .filterIsInstance<EngineEffect.Reminder>()
+            .single()
+            .reminder
+        assertEquals(threshold * 2, second.activeMillis)
+        assertEquals(2, second.triggerNumber)
     }
 
     @Test

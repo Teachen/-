@@ -32,6 +32,7 @@ import androidx.lifecycle.compose.collectAsStateWithLifecycle
 import com.twentyminutes.supervisor.appGraph
 import com.twentyminutes.supervisor.data.AppSettings
 import com.twentyminutes.supervisor.monitoring.MonitorRuntime
+import com.twentyminutes.supervisor.monitoring.MonitoringPermissions
 import com.twentyminutes.supervisor.notifications.ReminderNotifier
 import kotlinx.coroutines.launch
 import kotlin.math.roundToInt
@@ -93,7 +94,7 @@ fun SettingsScreen(
                 name = "后台不受电池限制",
                 ready = permissions.status.batteryUnrestricted,
                 action = {
-                    OutlinedButton(onClick = { requestUnrestrictedBattery(context) }) {
+                    OutlinedButton(onClick = { openBackgroundReliabilitySettings(context) }) {
                         Text(if (permissions.status.batteryUnrestricted) "已允许" else "去设置")
                     }
                 },
@@ -108,6 +109,34 @@ fun SettingsScreen(
                         }
                     },
                 )
+            }
+            if (MonitoringPermissions.requiresBatteryExemption(context)) {
+                PermissionLine(
+                    name = "厂商后台活动与自启动",
+                    ready = settings.oemBackgroundConfirmed,
+                    action = {
+                        OutlinedButton(onClick = { openAppDetailsSettings(context) }) {
+                            Text(if (settings.oemBackgroundConfirmed) "查看设置" else "打开应用设置")
+                        }
+                    },
+                )
+                if (!settings.oemBackgroundConfirmed) {
+                    Button(
+                        onClick = {
+                            scope.launch {
+                                graph.settingsRepository.setOemBackgroundConfirmed(true)
+                            }
+                        },
+                        modifier = Modifier.fillMaxWidth(),
+                    ) {
+                        Text("我已完成“后台活动/自启动”设置")
+                    }
+                    Text(
+                        "ColorOS/Realme UI 需要进入“耗电管理/电池使用”开启允许后台活动，并在“自启动”中允许明刻。完成后点击上方确认。",
+                        style = MaterialTheme.typography.bodySmall,
+                        color = MaterialTheme.colorScheme.onSurfaceVariant,
+                    )
+                }
             }
             Text(
                 when {

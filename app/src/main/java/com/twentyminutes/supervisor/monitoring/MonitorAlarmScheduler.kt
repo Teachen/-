@@ -4,6 +4,7 @@ import android.app.AlarmManager
 import android.app.PendingIntent
 import android.content.Context
 import android.content.Intent
+import com.twentyminutes.supervisor.MainActivity
 
 /** A system wake-up backup for OEM builds that freeze foreground services. */
 class MonitorAlarmScheduler(context: Context) {
@@ -19,7 +20,14 @@ class MonitorAlarmScheduler(context: Context) {
         }
         val operation = pendingIntent()
         if (MonitoringPermissions.canScheduleExactAlarms(appContext)) {
-            alarmManager.setExactAndAllowWhileIdle(AlarmManager.RTC_WAKEUP, target, operation)
+            val showIntent = PendingIntent.getActivity(
+                appContext,
+                SHOW_REQUEST_CODE,
+                Intent(appContext, MainActivity::class.java)
+                    .addFlags(Intent.FLAG_ACTIVITY_SINGLE_TOP or Intent.FLAG_ACTIVITY_CLEAR_TOP),
+                PendingIntent.FLAG_UPDATE_CURRENT or PendingIntent.FLAG_IMMUTABLE,
+            )
+            alarmManager.setAlarmClock(AlarmManager.AlarmClockInfo(target, showIntent), operation)
         } else {
             // Monitoring remains functional without special access, but OEM
             // battery optimizers may defer this inexact wake-up.
@@ -43,6 +51,7 @@ class MonitorAlarmScheduler(context: Context) {
 
     companion object {
         private const val REQUEST_CODE = 4201
+        private const val SHOW_REQUEST_CODE = 4202
         private const val RESCHEDULE_TOLERANCE_MILLIS = 5_000L
     }
 }

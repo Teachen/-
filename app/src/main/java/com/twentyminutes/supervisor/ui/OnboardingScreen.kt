@@ -100,6 +100,12 @@ fun OnboardingScreen(onFinished: () -> Unit) {
                     permissions = permissions,
                     batteryRequired = batteryRequired,
                     exactAlarmRequired = exactAlarmRequired,
+                    oemBackgroundConfirmed = settings.oemBackgroundConfirmed,
+                    onConfirmOemBackground = {
+                        scope.launch {
+                            graph.settingsRepository.setOemBackgroundConfirmed(true)
+                        }
+                    },
                     onRequestNotification = {
                         if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.TIRAMISU) {
                             notificationPermission.launch(Manifest.permission.POST_NOTIFICATIONS)
@@ -149,6 +155,7 @@ fun OnboardingScreen(onFinished: () -> Unit) {
                     onClick = { step = 2 },
                     enabled = permissions.status.canMonitor &&
                         (!batteryRequired || permissions.status.batteryUnrestricted) &&
+                        (!batteryRequired || settings.oemBackgroundConfirmed) &&
                         (!exactAlarmRequired || permissions.status.exactAlarms),
                     modifier = Modifier.fillMaxWidth(),
                 ) {
@@ -157,6 +164,8 @@ fun OnboardingScreen(onFinished: () -> Unit) {
                             !permissions.status.canMonitor -> "请先完成两项必需权限"
                             batteryRequired && !permissions.status.batteryUnrestricted ->
                                 "还需允许后台不受电池限制"
+                            batteryRequired && !settings.oemBackgroundConfirmed ->
+                                "还需在应用设置中允许后台活动与自启动"
                             exactAlarmRequired && !permissions.status.exactAlarms ->
                                 "还需允许闹钟和提醒"
                             else -> "权限已就绪，继续"
@@ -212,6 +221,8 @@ private fun PermissionStep(
     permissions: PermissionUi,
     batteryRequired: Boolean,
     exactAlarmRequired: Boolean,
+    oemBackgroundConfirmed: Boolean,
+    onConfirmOemBackground: () -> Unit,
     onRequestNotification: () -> Unit,
 ) {
     val context = LocalContext.current
@@ -237,15 +248,31 @@ private fun PermissionStep(
         PermissionCard(
             title = if (batteryRequired) "后台不受电池限制" else "电池优化（建议）",
             description = if (batteryRequired) {
-                "你的手机系统会冻结或延迟普通前台服务。允许不受限制后，5 分钟等短阈值才能准时触发。"
+                "先允许系统电池优化例外，再进入应用详情，在“耗电管理/电池使用”中允许后台活动，并在“自启动”中允许明刻。"
             } else {
                 "部分厂商会在后台停止前台服务。允许不受限制后，提醒更准时；当前设备通常可以跳过。"
             },
             granted = permissions.status.batteryUnrestricted,
             required = batteryRequired,
             actionText = if (permissions.status.batteryUnrestricted) "已允许" else "打开系统设置",
-            onAction = { requestUnrestrictedBattery(context) },
+            onAction = { openBackgroundReliabilitySettings(context) },
         )
+        if (batteryRequired && permissions.status.batteryUnrestricted && !oemBackgroundConfirmed) {
+            OutlinedButton(
+                onClick = { openBackgroundReliabilitySettings(context) },
+                modifier = Modifier.fillMaxWidth(),
+            ) {
+                Text("打开应用设置，开启后台活动与自启动")
+            }
+        }
+        if (batteryRequired && permissions.status.batteryUnrestricted && !oemBackgroundConfirmed) {
+            Button(
+                onClick = onConfirmOemBackground,
+                modifier = Modifier.fillMaxWidth(),
+            ) {
+                Text("我已完成“后台活动/自启动”设置")
+            }
+        }
         if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.S) {
             PermissionCard(
                 title = "闹钟和提醒",

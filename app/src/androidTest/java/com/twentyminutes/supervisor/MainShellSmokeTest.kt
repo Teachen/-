@@ -140,6 +140,7 @@ class MainShellSmokeTest {
                 packageName = "test.social",
                 appLabel = "测试应用",
                 activeMinutes = 20,
+                intervalMinutes = 20,
                 shownAtEpochMillis = System.currentTimeMillis(),
                 insight = "先决定这一刻要服务什么，再继续滑动。",
                 actions = listOf(

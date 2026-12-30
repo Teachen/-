@@ -19,6 +19,7 @@ import androidx.compose.runtime.LaunchedEffect
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.remember
+import androidx.compose.runtime.rememberCoroutineScope
 import androidx.compose.runtime.saveable.rememberSaveable
 import androidx.compose.runtime.setValue
 import androidx.compose.ui.Alignment
@@ -29,6 +30,7 @@ import com.twentyminutes.supervisor.appGraph
 import com.twentyminutes.supervisor.monitoring.MonitorController
 import com.twentyminutes.supervisor.monitoring.MonitoringPermissions
 import com.twentyminutes.supervisor.monitoring.ReminderCenter
+import kotlinx.coroutines.launch
 
 private enum class AppTab(val title: String, val shortLabel: String) {
     HOME("今天", "今天"),
@@ -72,7 +74,12 @@ fun SupervisorRoot(
 
     var selectedTab by rememberSaveable { mutableStateOf(AppTab.HOME) }
     val permissions = rememberPermissionUi()
-    var exactAlarmPromptDismissed by rememberSaveable { mutableStateOf(false) }
+    val scope = rememberCoroutineScope()
+    val exactAlarmMissing = Build.VERSION.SDK_INT >= Build.VERSION_CODES.S &&
+        MonitoringPermissions.requiresBatteryExemption(context) &&
+        !permissions.status.exactAlarms
+    val oemBackgroundMissing = MonitoringPermissions.requiresBatteryExemption(context) &&
+        !settings.oemBackgroundConfirmed
     val history by remember {
         graph.reminderDao.observeSince(System.currentTimeMillis() - 30L * 24 * 60 * 60 * 1000)
     }.collectAsStateWithLifecycle(initialValue = emptyList())
@@ -94,29 +101,48 @@ fun SupervisorRoot(
 
     if (
         !openLatestReminder &&
-        !exactAlarmPromptDismissed &&
-        Build.VERSION.SDK_INT >= Build.VERSION_CODES.S &&
-        MonitoringPermissions.requiresBatteryExemption(context) &&
-        !permissions.status.exactAlarms
+        (exactAlarmMissing || oemBackgroundMissing)
     ) {
         AlertDialog(
-            onDismissRequest = { exactAlarmPromptDismissed = true },
-            title = { Text("让提醒准点到达") },
+            onDismissRequest = {},
+            title = {
+                Text(if (exactAlarmMissing) "提醒尚未生效" else "完成系统后台设置")
+            },
             text = {
                 Text(
-                    "你的手机系统会冻结普通后台计时。请允许明刻使用“闹钟和提醒”，这样到达 5 分钟等短阈值时，系统会准点唤醒 App 并播放闹钟提示。",
+                    if (exactAlarmMissing) {
+                        "你的手机系统会冻结普通后台计时，并把未授权的唤醒推迟数天。必须允许明刻使用“闹钟和提醒”，5 分钟阈值和后续重复提醒才能准点触发。"
+                    } else {
+                        "Realme/ColorOS 还需要单独允许后台活动。请打开应用设置，在“耗电管理/电池使用”中开启“允许后台活动”，并在“自启动”中允许明刻，然后返回点击“我已开启”。"
+                    },
                 )
             },
             confirmButton = {
                 TextButton(
                     onClick = {
-                        exactAlarmPromptDismissed = true
-                        openExactAlarmSettings(context)
+                        if (exactAlarmMissing) {
+                            openExactAlarmSettings(context)
+                        } else {
+                            scope.launch {
+                                graph.settingsRepository.setOemBackgroundConfirmed(true)
+                            }
+                        }
                     },
-                ) { Text("去允许") }
+                ) { Text(if (exactAlarmMissing) "去允许" else "我已开启") }
             },
             dismissButton = {
-                TextButton(onClick = { exactAlarmPromptDismissed = true }) { Text("稍后") }
+                TextButton(
+                    onClick = {
+                        if (exactAlarmMissing) {
+                            scope.launch {
+                                graph.settingsRepository.setMonitoringEnabled(false)
+                                MonitorController.stop(context)
+                            }
+                        } else {
+                            openAppDetailsSettings(context)
+                        }
+                    },
+                ) { Text(if (exactAlarmMissing) "先关闭监督" else "打开应用设置") }
             },
         )
     }

@@ -38,7 +38,15 @@ class MonitorService : Service() {
         notifier = ReminderNotifier(this)
         coordinator = ReminderCoordinator(this, graph, serviceScope, notifier)
         alarmScheduler = MonitorAlarmScheduler(this)
-        startAsForeground(notifier.monitorNotification(null, 0, paused = false, null))
+        startAsForeground(
+            notifier.monitorNotification(
+                activeLabel = null,
+                activeMillis = 0,
+                paused = false,
+                pausedUntilEpochMillis = null,
+                oemSetupRequired = oemBackgroundSetupRequired(),
+            ),
+        )
         MonitorRuntime.update { it.copy(running = true, lastError = null) }
         loopJob = serviceScope.launch { monitoringLoop() }
     }
@@ -192,6 +200,11 @@ class MonitorService : Service() {
         !MonitoringPermissions.hasUsageAccess(this) -> "缺少“使用情况访问”权限"
         !MonitoringPermissions.hasNotificationAccess(this) -> "缺少通知权限"
         !MonitoringPermissions.remindersChannelEnabled(this) -> "时间安排提醒渠道已被关闭"
+        MonitoringPermissions.requiresBatteryExemption(this) &&
+            !MonitoringPermissions.canScheduleExactAlarms(this) ->
+            "尚未允许“闹钟和提醒”，系统会延迟后台触发"
+        oemBackgroundSetupRequired() ->
+            "还需在应用详情中开启“后台运行”和“自启动”，否则 Realme 会延后唤醒"
         else -> null
     }
 
@@ -202,7 +215,8 @@ class MonitorService : Service() {
         pausedUntil: Long?,
         force: Boolean,
     ) {
-        val key = "$paused|$pausedUntil|${activeMillis / 15_000L}|$label"
+        val oemSetupRequired = oemBackgroundSetupRequired()
+        val key = "$paused|$pausedUntil|$oemSetupRequired|${activeMillis / 15_000L}|$label"
         if (!force && key == lastMonitorNotificationKey) return
         lastMonitorNotificationKey = key
         val (notification, type) = notifier.monitorNotification(
@@ -210,6 +224,7 @@ class MonitorService : Service() {
             activeMillis,
             paused,
             pausedUntil,
+            oemSetupRequired = oemSetupRequired,
         ) to if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.UPSIDE_DOWN_CAKE) {
             ServiceInfo.FOREGROUND_SERVICE_TYPE_SPECIAL_USE
         } else {
@@ -233,6 +248,10 @@ class MonitorService : Service() {
             startForeground(ReminderNotifier.MONITOR_NOTIFICATION_ID, notification)
         }
     }
+
+    private fun oemBackgroundSetupRequired(): Boolean =
+        MonitoringPermissions.requiresBatteryExemption(this) &&
+            !graph.settings.value.oemBackgroundConfirmed
 
     companion object {
         const val ACTION_STOP = "com.twentyminutes.supervisor.action.STOP"

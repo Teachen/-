@@ -68,6 +68,11 @@ fun HomeScreen(
             MonitoringPermissions.requiresBatteryExemption(context) &&
             !permissions.status.exactAlarms ->
             "请允许“闹钟和提醒”，这样即使系统冻结后台，也能在阈值到达时由系统唤醒明刻。"
+        settings.monitoringEnabled &&
+            !paused &&
+            MonitoringPermissions.requiresBatteryExemption(context) &&
+            !settings.oemBackgroundConfirmed ->
+            "请在系统应用设置中开启“允许后台活动”和“自启动”，否则 Realme 仍会延后唤醒。"
         runtime.lastError != null -> runtime.lastError
         settings.monitoringEnabled && !paused && !runtime.running -> "监督服务当前没有运行。"
         else -> null

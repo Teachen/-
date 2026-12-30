@@ -99,6 +99,23 @@ fun requestUnrestrictedBattery(context: Context) {
     }
 }
 
+fun openAppDetailsSettings(context: Context) {
+    runCatching {
+        context.startActivity(
+            Intent(Settings.ACTION_APPLICATION_DETAILS_SETTINGS)
+                .setData("package:${context.packageName}".toUri()),
+        )
+    }
+}
+
+fun openBackgroundReliabilitySettings(context: Context) {
+    if (MonitoringPermissions.requiresBatteryExemption(context)) {
+        openAppDetailsSettings(context)
+    } else {
+        requestUnrestrictedBattery(context)
+    }
+}
+
 fun openExactAlarmSettings(context: Context) {
     if (Build.VERSION.SDK_INT < Build.VERSION_CODES.S) return
     runCatching {

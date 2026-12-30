@@ -181,6 +181,7 @@ class ReminderCoordinator(
                 state.notificationId,
                 state.appLabel,
                 state.baseRequest.activeMinutes * 60_000L,
+                state.baseRequest.thresholdMinutes,
                 state.suggestion,
             )
         } else {
@@ -188,6 +189,7 @@ class ReminderCoordinator(
                 state.notificationId,
                 state.appLabel,
                 state.baseRequest.activeMinutes * 60_000L,
+                state.baseRequest.thresholdMinutes,
                 state.suggestion,
             )
         }
@@ -198,6 +200,7 @@ class ReminderCoordinator(
                 packageName = state.packageName,
                 appLabel = state.appLabel,
                 activeMinutes = state.baseRequest.activeMinutes,
+                intervalMinutes = state.baseRequest.thresholdMinutes,
                 shownAtEpochMillis = state.shownAtEpochMillis,
                 insight = state.suggestion.insight,
                 actions = state.suggestion.actions,

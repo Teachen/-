@@ -7,6 +7,8 @@ import android.app.PendingIntent
 import android.content.Context
 import android.content.Intent
 import android.graphics.Color
+import android.net.Uri
+import android.provider.Settings
 import androidx.core.app.NotificationCompat
 import com.twentyminutes.supervisor.MainActivity
 import com.twentyminutes.supervisor.R
@@ -14,6 +16,7 @@ import com.twentyminutes.supervisor.monitoring.MonitorService
 import com.twentyminutes.supervisor.monitoring.PresentedReminder
 import com.twentyminutes.supervisor.monitoring.ReminderCenter
 import com.twentyminutes.supervisor.monitoring.ReminderNotifierChannels
+import com.twentyminutes.supervisor.monitoring.MonitoringPermissions
 import com.twentyminutes.supervisor.suggestions.ActionSuggestion
 import com.twentyminutes.supervisor.suggestions.SuggestionSet
 import com.twentyminutes.supervisor.suggestions.SuggestionSource
@@ -27,18 +30,32 @@ class ReminderNotifier(private val context: Context) {
         activeMillis: Long,
         paused: Boolean,
         pausedUntilEpochMillis: Long?,
+        oemSetupRequired: Boolean = false,
     ): Notification {
+        val exactAlarmMissing =
+            MonitoringPermissions.requiresBatteryExemption(context) &&
+                !MonitoringPermissions.canScheduleExactAlarms(context)
+        val setupRequired = exactAlarmMissing || oemSetupRequired
         val text = when {
+            exactAlarmMissing -> "点此允许“闹钟和提醒”，否则系统会延迟后台提醒"
+            oemSetupRequired -> "点此进入应用设置，开启后台运行和自启动"
             paused && pausedUntilEpochMillis != null ->
                 "已暂停，将在 ${java.text.DateFormat.getTimeInstance(java.text.DateFormat.SHORT).format(pausedUntilEpochMillis)} 自动恢复"
             paused -> "已暂停监督，会从恢复后的新会话重新计时"
             activeLabel != null -> "$activeLabel 已连续使用 ${formatDuration(activeMillis)}"
             else -> "正在等待受监督应用进入前台"
         }
+        val openIntentTarget = when {
+            exactAlarmMissing -> Intent(Settings.ACTION_REQUEST_SCHEDULE_EXACT_ALARM)
+                .setData(Uri.parse("package:${context.packageName}"))
+            oemSetupRequired -> Intent(Settings.ACTION_APPLICATION_DETAILS_SETTINGS)
+                .setData(Uri.parse("package:${context.packageName}"))
+            else -> Intent(context, MainActivity::class.java).addFlags(Intent.FLAG_ACTIVITY_SINGLE_TOP)
+        }
         val openIntent = PendingIntent.getActivity(
             context,
             100,
-            Intent(context, MainActivity::class.java).addFlags(Intent.FLAG_ACTIVITY_SINGLE_TOP),
+            openIntentTarget,
             PendingIntent.FLAG_UPDATE_CURRENT or PendingIntent.FLAG_IMMUTABLE,
         )
         val pauseIntent = PendingIntent.getService(
@@ -49,7 +66,7 @@ class ReminderNotifier(private val context: Context) {
         )
         return NotificationCompat.Builder(context, ReminderNotifierChannels.MONITOR)
             .setSmallIcon(R.drawable.ic_notice)
-            .setContentTitle("明刻正在监督")
+            .setContentTitle(if (setupRequired) "明刻尚未生效" else "明刻正在监督")
             .setContentText(text)
             .setContentIntent(openIntent)
             .setCategory(NotificationCompat.CATEGORY_SERVICE)
@@ -58,23 +75,53 @@ class ReminderNotifier(private val context: Context) {
             .setPriority(NotificationCompat.PRIORITY_LOW)
             .setForegroundServiceBehavior(NotificationCompat.FOREGROUND_SERVICE_IMMEDIATE)
             .apply {
-                if (!paused) addAction(0, "暂停 30 分钟", pauseIntent)
+                if (setupRequired) {
+                    addAction(0, if (exactAlarmMissing) "去允许" else "去设置", openIntent)
+                } else if (!paused) {
+                    addAction(0, "暂停 30 分钟", pauseIntent)
+                }
             }
             .build()
     }
 
-    fun postReminder(notificationId: Int, label: String, activeMillis: Long, suggestion: SuggestionSet) {
+    fun postReminder(
+        notificationId: Int,
+        label: String,
+        activeMillis: Long,
+        intervalMinutes: Int,
+        suggestion: SuggestionSet,
+    ) {
         alarmSoundPlayer.play()
         manager.notify(
             notificationId,
-            reminderNotification(notificationId, label, activeMillis, suggestion, alert = true),
+            reminderNotification(
+                notificationId,
+                label,
+                activeMillis,
+                intervalMinutes,
+                suggestion,
+                alert = true,
+            ),
         )
     }
 
-    fun updateReminder(notificationId: Int, label: String, activeMillis: Long, suggestion: SuggestionSet) {
+    fun updateReminder(
+        notificationId: Int,
+        label: String,
+        activeMillis: Long,
+        intervalMinutes: Int,
+        suggestion: SuggestionSet,
+    ) {
         manager.notify(
             notificationId,
-            reminderNotification(notificationId, label, activeMillis, suggestion, alert = false),
+            reminderNotification(
+                notificationId,
+                label,
+                activeMillis,
+                intervalMinutes,
+                suggestion,
+                alert = false,
+            ),
         )
     }
 
@@ -107,6 +154,7 @@ class ReminderNotifier(private val context: Context) {
                 packageName = "notification.test",
                 appLabel = "通知测试",
                 activeMinutes = 20,
+                intervalMinutes = 20,
                 shownAtEpochMillis = System.currentTimeMillis(),
                 insight = suggestion.insight,
                 actions = suggestion.actions,
@@ -114,13 +162,14 @@ class ReminderNotifier(private val context: Context) {
                 refreshCount = 0,
             ),
         )
-        postReminder(TEST_NOTIFICATION_ID, "通知测试", 20 * 60_000L, suggestion)
+        postReminder(TEST_NOTIFICATION_ID, "通知测试", 20 * 60_000L, 20, suggestion)
     }
 
     private fun reminderNotification(
         notificationId: Int,
         label: String,
         activeMillis: Long,
+        intervalMinutes: Int,
         suggestion: SuggestionSet,
         alert: Boolean,
     ): Notification {
@@ -132,6 +181,7 @@ class ReminderNotifier(private val context: Context) {
             append("① ${first.title}（${first.durationMinutes} 分钟）\n${first.detail}")
             append("\n\n")
             append("② ${second.title}（${second.durationMinutes} 分钟）\n${second.detail}")
+            append("\n\n提醒后已重新开始倒计时：继续停留满 $intervalMinutes 分钟会再次提醒，离开应用则本轮结束。")
         }
         val openIntent = PendingIntent.getActivity(
             context,
